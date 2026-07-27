@@ -197,7 +197,11 @@ exports.getMyIBConfiguration = async (req, res) => {
         select: "firstName lastName email",
       },
     });
-
+    console.log(
+      "Fetched IB Configuration for user:",
+      req.user.id,
+      ibConfiguration,
+    );
     if (!ibConfiguration) {
       return res.status(200).json({
         success: false,
@@ -240,7 +244,6 @@ exports.getIBDashboardSummary = async (req, res) => {
     const ibConfiguration = await IBClientConfiguration.findOne({
       userId: req.user.id,
     });
-
     if (!ibConfiguration) {
       return res.status(200).json({
         success: false,

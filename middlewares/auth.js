@@ -6,6 +6,9 @@ const config = require("../config/config");
 exports.protect = async (req, res, next) => {
   let token = req.cookies.auth_token; // Main token cookie (legacy)
 
+
+  
+
   const authHeader = req.headers.authorization;
   if (authHeader && authHeader.startsWith("Bearer ")) {
     token = authHeader.split(" ")[1];

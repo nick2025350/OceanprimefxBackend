@@ -226,7 +226,6 @@ exports.signup = async (req, res, next) => {
     await sendVerificationEmail(user, verificationToken);
     await user.save();
 
-
     // Auto-create IB configuration if user signed up through referral
     if (validReferral && referringIBConfig) {
       try {
@@ -271,6 +270,10 @@ exports.signup = async (req, res, next) => {
 // @route   GET /api/auth/verify-email/:token
 // @access  Public
 exports.verifyEmail = async (req, res, next) => {
+  console.log(
+    "Received email verification request with token:",
+    req.params.token,
+  );
   try {
     // Get hashed token
     const hashedToken = crypto
@@ -283,6 +286,9 @@ exports.verifyEmail = async (req, res, next) => {
       emailVerificationToken: hashedToken,
       emailVerificationExpires: { $gt: Date.now() },
     });
+    console.log("Verifying email for token:", req.params.token);
+    console.log("Hashed token:", hashedToken);
+    console.log("Found user:", user);
 
     if (!user) {
       return res.status(400).json({
@@ -298,7 +304,7 @@ exports.verifyEmail = async (req, res, next) => {
     await user.save();
 
     // Redirect to login page with success message
-    res.redirect(`${config.CLIENT_URL}/?verified=true`);
+    res.redirect(`${config.CLIENT_URL}/login?verified=true`);
   } catch (error) {
     console.error("Email verification error:", error);
     res.status(500).json({
@@ -392,7 +398,7 @@ exports.login = async (req, res, next) => {
       .cookie(`auth_token_${user.role}`, token, {
         httpOnly: true,
         secure: true,
-        sameSite: "lax",
+        sameSite: "none",
         maxAge: 1 * 60 * 60 * 1000,
       })
       .json({

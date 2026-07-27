@@ -19,9 +19,11 @@ require("dotenv").config();
 exports.getAllClients = async (req, res) => {
   try {
     // Get clients with their profiles
-    const users = await User.find({ role: { $in: ["client"] } }).select(
-      "-passwordResetToken -passwordResetExpires -emailVerificationToken -emailVerificationExpires"
-    );
+    const users = await User.find({ role: { $in: ["client"] } })
+      .sort({ createdAt: -1 })
+      .select(
+        "-passwordResetToken -passwordResetExpires -emailVerificationToken -emailVerificationExpires",
+      );
 
     // Get all profiles
     const profiles = await Profile.find();
@@ -97,7 +99,7 @@ exports.getAllClients = async (req, res) => {
 exports.getClientDetails = async (req, res) => {
   try {
     const user = await User.findById(req.params.id).select(
-      "-passwordResetToken -passwordResetExpires -emailVerificationToken -emailVerificationExpires"
+      "-passwordResetToken -passwordResetExpires -emailVerificationToken -emailVerificationExpires",
     );
 
     if (!user) {
@@ -117,8 +119,8 @@ exports.getClientDetails = async (req, res) => {
 
     const client = {
       id: user._id,
-      firstname: user.firstname,
-      lastname: user.lastname,
+      firstname: user.firstName,
+      lastname: user.lastName,
       email: user.email,
       country: user.country,
       phone: user.phone,
@@ -234,7 +236,7 @@ exports.updateClient = async (req, res) => {
         {
           new: true,
           runValidators: true,
-        }
+        },
       );
     } else {
       profileUpdateData.user = req.params.id;
@@ -279,7 +281,7 @@ exports.updateClientPassword = async (req, res) => {
       {
         new: true,
         runValidators: true,
-      }
+      },
     );
 
     if (!user) {
@@ -304,7 +306,7 @@ exports.updateClientPassword = async (req, res) => {
         },
         {
           new: true,
-        }
+        },
       );
     } else {
       profile = await Profile.create({
@@ -332,7 +334,9 @@ exports.updateClientPassword = async (req, res) => {
 exports.getClientPassword = async (req, res) => {
   console.log("Get client password request for ID:", req.params.id);
   try {
-    const profile = await User.findOne({ _id: req.params.id }).select("+password");
+    const profile = await User.findOne({ _id: req.params.id }).select(
+      "+password",
+    );
     if (!profile || !profile.password) {
       return res.status(404).json({
         success: false,
@@ -342,7 +346,7 @@ exports.getClientPassword = async (req, res) => {
 
     // Decrypt password
     const decryptedPassword = Buffer.from(profile.password, "base64").toString(
-      "utf-8"
+      "utf-8",
     );
     console.log("Decrypted password:", decryptedPassword);
 
@@ -373,7 +377,7 @@ exports.suspendClient = async (req, res) => {
       {
         new: true,
         runValidators: true,
-      }
+      },
     );
 
     if (!user) {
@@ -410,7 +414,7 @@ exports.activateClient = async (req, res) => {
       {
         new: true,
         runValidators: true,
-      }
+      },
     );
 
     if (!user) {
@@ -447,7 +451,7 @@ exports.getUserAccounts = async (req, res) => {
 
     const accounts = await Account.find({ user: userId })
       .select(
-        "mt5Account name accountType leverage balance equity profit managerIndex"
+        "mt5Account name accountType leverage balance equity profit managerIndex",
       )
       .sort({ createdAt: -1 });
 
@@ -478,13 +482,13 @@ exports.getUserAccounts = async (req, res) => {
 
       // Fetch updated info for each manager group
       for (const [managerIndex, managerAccounts] of Object.entries(
-        accountsByManager
+        accountsByManager,
       )) {
         const mt5AccountNumbers = managerAccounts.map((acc) => acc.mt5Account);
 
         console.log(
           `Fetching info for Manager ${managerIndex}:`,
-          mt5AccountNumbers
+          mt5AccountNumbers,
         );
 
         const requestData = {
@@ -494,7 +498,7 @@ exports.getUserAccounts = async (req, res) => {
 
         const response = await metaApi.post(
           `/GetUserInfoByAccounts`,
-          requestData
+          requestData,
         );
 
         console.log(`API Response for Manager ${managerIndex}:`, response.data);
@@ -517,12 +521,12 @@ exports.getUserAccounts = async (req, res) => {
             if (mt5Account) {
               // Find the corresponding account ID
               const accountMapping = managerAccounts.find(
-                (acc) => acc.mt5Account === mt5Account
+                (acc) => acc.mt5Account === mt5Account,
               );
 
               if (accountMapping) {
                 console.log(
-                  `Updating account ${mt5Account}: Balance=${balance}, Equity=${equity}`
+                  `Updating account ${mt5Account}: Balance=${balance}, Equity=${equity}`,
                 );
 
                 const updatedAccount = await Account.findByIdAndUpdate(
@@ -531,14 +535,14 @@ exports.getUserAccounts = async (req, res) => {
                     balance: balance,
                     equity: equity,
                   },
-                  { new: true }
+                  { new: true },
                 );
 
                 console.log(`Account updated successfully:`, updatedAccount);
                 return updatedAccount;
               } else {
                 console.log(
-                  `No account mapping found for MT5Account: ${mt5Account}`
+                  `No account mapping found for MT5Account: ${mt5Account}`,
                 );
               }
             } else {
@@ -627,14 +631,14 @@ exports.exportToExcel = async (req, res) => {
   try {
     // Get all clients
     const users = await User.find({ role: "client" }).select(
-      "-password -passwordResetToken -passwordResetExpires -emailVerificationToken -emailVerificationExpires"
+      "-password -passwordResetToken -passwordResetExpires -emailVerificationToken -emailVerificationExpires",
     );
     const profiles = await Profile.find();
 
     // Prepare data for Excel
     const clientsData = users.map((user) => {
       const profile = profiles.find(
-        (profile) => profile.user.toString() === user._id.toString()
+        (profile) => profile.user.toString() === user._id.toString(),
       );
 
       return {
@@ -718,7 +722,7 @@ exports.exportToPdf = async (req, res) => {
   try {
     // Get all clients
     const users = await User.find({ role: "client" }).select(
-      "-password -passwordResetToken -passwordResetExpires -emailVerificationToken -emailVerificationExpires"
+      "-password -passwordResetToken -passwordResetExpires -emailVerificationToken -emailVerificationExpires",
     );
     const profiles = await Profile.find();
 
@@ -806,7 +810,7 @@ exports.exportToPdf = async (req, res) => {
     // Collect table data
     const tableData = users.map((user) => {
       const profile = profiles.find(
-        (profile) => profile.user.toString() === user._id.toString()
+        (profile) => profile.user.toString() === user._id.toString(),
       );
 
       return [
@@ -906,7 +910,7 @@ exports.exportToPdf = async (req, res) => {
           `Page ${pageNum} of ${totalPages}`,
           doc.page.margins.left,
           doc.page.height - doc.page.margins.bottom - 15,
-          { align: "center", width: tableWidth }
+          { align: "center", width: tableWidth },
         );
     };
 

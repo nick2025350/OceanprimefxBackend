@@ -113,7 +113,7 @@ app.use(express.json({ limit: "5mb" }));
 app.use(express.urlencoded({ extended: true, limit: "5mb" }));
 app.use(
   cors({
-    origin: ["http://localhost:5173", "https://ndemo.testcrm.co.in/"],
+    origin: ["http://localhost:5173", "https://ndemo.testcrm.co.in/","https://crm.oceanprimefx.com"],
     methods: "GET,POST,PUT,DELETE,PATCH,HEAD,OPTIONS",
     allowedHeaders: "Content-Type,Authorization,x-active-role",
     credentials: true,
@@ -174,7 +174,7 @@ app.use(
 app.get("/api/health", (req, res) => {
   res.status(200).json({
     success: true,
-    message: "Server is running",
+    message: "Server is running websocket is connected",
     timestamp: new Date().toISOString(),
   });
 });

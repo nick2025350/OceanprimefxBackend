@@ -345,6 +345,7 @@ exports.getUserTrades = async (req, res) => {
 
     res.status(200).json({
       success: true,
+      message: "Trades fetched successfully",
       data: responseData,
       timestamp: Date.now(),
     });

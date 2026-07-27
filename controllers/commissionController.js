@@ -14,7 +14,7 @@ exports.getTradeCommissions = async (req, res) => {
 
     // Find user's IB configuration
     const ibConfig = await IBClientConfiguration.findOne({ userId });
-   
+
     if (!ibConfig) {
       return res.status(404).json({
         success: false,
@@ -89,7 +89,7 @@ exports.getCommissionSummary = async (req, res) => {
     const summary = {
       totalCommission: commissions.reduce(
         (sum, c) => sum + c.commissionAmount,
-        0
+        0,
       ),
       totalTrades: commissions.length,
       totalVolume: commissions.reduce((sum, c) => sum + c.volume, 0),
@@ -175,7 +175,7 @@ exports.getPartnerCommissions = async (req, res) => {
       "Getting partner commissions for userId:",
       userId,
       "partnerId:",
-      partnerId
+      partnerId,
     );
 
     // Verify that the partner is actually a downline of the current user
@@ -203,7 +203,7 @@ exports.getPartnerCommissions = async (req, res) => {
     // Get partner details
     const partner = await User.findById(
       partnerIBConfig.userId,
-      "firstname lastname email"
+      "firstname lastname email",
     );
     const partnerAccounts = await Account.find({
       user: partnerIBConfig.userId,
@@ -273,7 +273,7 @@ exports.getPartnersWithCommissions = async (req, res) => {
     // Get all downline partners
     const partners = await this.getAllDownlinePartners(
       ibConfig._id,
-      ibConfig.level
+      ibConfig.level,
     );
 
     // Enhanced partners with commission data
@@ -294,12 +294,12 @@ exports.getPartnersWithCommissions = async (req, res) => {
           // Get full user details including country
           const fullUserDetails = await User.findById(
             partner.userId._id,
-            "firstname lastname email country"
+            "firstname lastname email country",
           );
 
           const totalEarned = commissions.reduce(
             (sum, c) => sum + c.commissionAmount,
-            0
+            0,
           );
           const totalVolume = commissions.reduce((sum, c) => sum + c.volume, 0);
           const totalTrades = commissions.length;
@@ -334,7 +334,7 @@ exports.getPartnersWithCommissions = async (req, res) => {
             mt5Account: "No Account",
           };
         }
-      })
+      }),
     );
 
     res.status(200).json({
@@ -353,7 +353,7 @@ exports.getPartnersWithCommissions = async (req, res) => {
 // Helper function to get all downline partners recursively
 exports.getAllDownlinePartners = async (
   ibConfigId,
-  currentUserLevel = null
+  currentUserLevel = null,
 ) => {
   try {
     const directPartners = await IBClientConfiguration.find({
@@ -379,7 +379,7 @@ exports.getAllDownlinePartners = async (
       // Recursively get partners of each direct partner
       const subPartners = await this.getAllDownlinePartners(
         partner._id,
-        currentUserLevel
+        currentUserLevel,
       );
       allPartners = allPartners.concat(subPartners);
     }

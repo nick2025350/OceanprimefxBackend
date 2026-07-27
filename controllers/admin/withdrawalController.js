@@ -15,7 +15,7 @@ exports.getAllWithdrawals = async (req, res) => {
     const withdrawals = await Withdrawal.find()
       .populate({
         path: "user",
-        select: "firstname lastname email avatar",
+        select: "firstName lastName email avatar",
       })
       .populate({
         path: "account",
@@ -69,7 +69,7 @@ exports.approveWithdrawal = async (req, res) => {
     const mt5Response = await callMT5WithdrawAPI(
       withdrawal.account.mt5Account,
       withdrawal.amount,
-      `Withdrawal approval for ${withdrawal.user.firstname} ${withdrawal.user.lastname}`
+      `Withdrawal approval for ${withdrawal.user.firstName} ${withdrawal.user.lastName}`,
     );
 
     if (!mt5Response.success) {
@@ -91,7 +91,7 @@ exports.approveWithdrawal = async (req, res) => {
         credit: mt5Response.data.Credit,
         lastUpdated: new Date(),
       },
-      { new: true }
+      { new: true },
     );
 
     // Update withdrawal status with MT5 transaction details
@@ -104,13 +104,13 @@ exports.approveWithdrawal = async (req, res) => {
     await withdrawal.save();
 
     // Populate user data for notifications
-    await withdrawal.populate("user", "firstname lastname email");
+    await withdrawal.populate("user", "firstName lastName email");
 
     // Trigger notifications
     if (req.notificationTriggers) {
       await req.notificationTriggers.handleWithdrawalStatusChange(
         withdrawal.toObject(),
-        "Pending" // Previous status before approval
+        "Pending", // Previous status before approval
       );
     }
 
@@ -189,13 +189,13 @@ exports.rejectWithdrawal = async (req, res) => {
     await withdrawal.save();
 
     // Populate user data for notifications
-    await withdrawal.populate("user", "firstname lastname email");
+    await withdrawal.populate("user", "firstName lastName email");
 
     // Trigger notifications
     if (req.notificationTriggers) {
       await req.notificationTriggers.handleWithdrawalStatusChange(
         withdrawal.toObject(),
-        "Pending" // Previous status before rejection
+        "Pending", // Previous status before rejection
       );
     }
 

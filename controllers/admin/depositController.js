@@ -13,9 +13,6 @@ require("dotenv").config();
 
 // Get all deposits with filtering and sorting
 exports.getDeposits = async (req, res) => {
-  console.log("Get Deposits called");
-  console.log("User:", req.user.id);
-
   try {
     const {
       search,
@@ -29,16 +26,6 @@ exports.getDeposits = async (req, res) => {
       page = 1,
       limit = 10,
     } = req.query;
-
-    console.log("Query Params:", req.query);
-    console.log("Search term:", search);
-    console.log("Applied filters:", {
-      status,
-      planType,
-      paymentMethod,
-      startDate,
-      endDate,
-    });
 
     // Build match query for aggregation
     let matchQuery = {};
@@ -118,8 +105,8 @@ exports.getDeposits = async (req, res) => {
                 $options: "i",
               },
             },
-            { "userData.firstname": { $regex: search.trim(), $options: "i" } },
-            { "userData.lastname": { $regex: search.trim(), $options: "i" } },
+            { "userData.firstName": { $regex: search.trim(), $options: "i" } },
+            { "userData.lastName": { $regex: search.trim(), $options: "i" } },
             { "userData.email": { $regex: search.trim(), $options: "i" } },
             {
               "paymentMethodData.name": {
@@ -219,7 +206,7 @@ exports.getDeposits = async (req, res) => {
         _id: 1,
         id: "$_id",
         user: {
-          name: { $concat: ["$userData.firstname", " ", "$userData.lastname"] },
+          name: { $concat: ["$userData.firstName", " ", "$userData.lastName"] },
           email: "$userData.email",
         },
         accountNumber: "$accountData.mt5Account",
@@ -1101,6 +1088,7 @@ const exportCSV = async (deposits, res) => {
 exports.getDocument = async (req, res) => {
   try {
     const deposit = await Deposit.findById(req.params.id);
+    console.log("Fetching document for deposit ID:", deposit);
 
     if (!deposit || !deposit.proofOfPayment) {
       return res.status(404).json({
@@ -1111,7 +1099,7 @@ exports.getDocument = async (req, res) => {
 
     // Get file path
     const filePath = path.join(__dirname, "..", "..", deposit.proofOfPayment);
-
+    console.log("Constructed file path:", filePath);
     // Check if file exists
     if (!fs.existsSync(filePath)) {
       return res.status(404).json({
