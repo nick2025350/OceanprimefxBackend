@@ -22,10 +22,16 @@ const {
   ipWhitelist,
 } = require("./middlewares/securityMiddleware");
 
-// Import the trade sync service
+// Import the trade sync service (closed-trade history, still cron-based)
 const tradeSyncService = require("./services/tradeSyncService");
-// Import the account sync service
-const accountSyncService = require("./services/accountSyncService");
+// Real-time account (balance/equity) sync over the MT5 WebSocket feed,
+// replacing the old 30s HTTP-polling accountSyncService.js (kept on disk,
+// unused, as a fallback). Same variable name so the rest of this file
+// does not need to change.
+const accountSyncService = require("./services/mt5AccountWebSocketService");
+// Real-time OPEN trade feed, also over the MT5 WebSocket — shares the
+// account directory that accountSyncService (above) builds from the DB.
+const tradeWsSyncService = require("./services/mt5TradeWebSocketService");
 
 // Import routes
 const authRoutes = require("./routes/authRoutes");
@@ -183,9 +189,13 @@ app.get("/api/health", (req, res) => {
 app.get("/api/sync/status", (req, res) => {
   try {
     const syncStatus = tradeSyncService.getSyncStatus();
+    const accountWsStatus = accountSyncService.getSyncStatus();
+    const tradeWsStatus = tradeWsSyncService.getSyncStatus();
     res.status(200).json({
       success: true,
       syncStatus,
+      accountWebSocket: accountWsStatus,
+      openTradeWebSocket: tradeWsStatus,
     });
   } catch (error) {
     console.error("Sync status error:", error);
@@ -288,19 +298,46 @@ server.listen(PORT, async () => {
 ⏰ Started at: ${new Date().toLocaleString()}
  `);
 
-  // Start the automated trade sync service
-  try {
-    await tradeSyncService.startAutoSync();
-    console.log("🔄 Automated trade sync service started successfully!");
-  } catch (error) {
-    console.error("❌ Failed to start trade sync service:", error);
+  // Start the automated closed-trade history sync service (still cron-based)
+  const isSyncEnabled = (flagName, defaultValue = true) => {
+    const rawValue = process.env[flagName];
+    if (rawValue == null) return defaultValue;
+    return !["false", "0", "off", "no"].includes(rawValue.toLowerCase());
+  };
+
+  if (isSyncEnabled("ENABLE_TRADE_SYNC", true)) {
+    try {
+      await tradeSyncService.startAutoSync();
+      console.log("🔄 Automated trade sync service started successfully!");
+    } catch (error) {
+      console.error("❌ Failed to start trade sync service:", error);
+    }
+  } else {
+    console.log("⏭️ Trade sync service skipped by ENABLE_TRADE_SYNC");
   }
 
-  // Start the automated account sync service
-  try {
-    await accountSyncService.startAutoSync();
-    console.log("💰 Automated account sync service started successfully!");
-  } catch (error) {
-    console.error("❌ Failed to start account sync service:", error);
+  // Start the real-time account (balance/equity) sync over the MT5 WebSocket
+  if (isSyncEnabled("ENABLE_ACCOUNT_SYNC", true)) {
+    try {
+      await accountSyncService.startAutoSync(io);
+      console.log("💰 Real-time account sync service (MT5 WebSocket) started successfully!");
+    } catch (error) {
+      console.error("❌ Failed to start account sync service:", error);
+    }
+
+    // Depends on accountSyncService's account directory (mt5Account -> user),
+    // so it's gated behind the same flag and started right after.
+    if (isSyncEnabled("ENABLE_OPEN_TRADE_SYNC", true)) {
+      try {
+        await tradeWsSyncService.startAutoSync(io);
+        console.log("📈 Real-time open-trade sync service (MT5 WebSocket) started successfully!");
+      } catch (error) {
+        console.error("❌ Failed to start open-trade sync service:", error);
+      }
+    } else {
+      console.log("⏭️ Open-trade sync service skipped by ENABLE_OPEN_TRADE_SYNC");
+    }
+  } else {
+    console.log("⏭️ Account sync service skipped by ENABLE_ACCOUNT_SYNC");
   }
 });
