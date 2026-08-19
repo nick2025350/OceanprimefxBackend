@@ -3,6 +3,8 @@ const { metaApi } = require("../../API/metaApi");
 const User = require("../../models/User");
 const Group = require("../../models/Group");
 const axios = require("axios");
+const mt5AccountWebSocketService = require("../../services/mt5AccountWebSocketService");
+const { fetchLiveBalancesFromRest } = require("../../services/mt5RestFallback");
 require("dotenv").config();
 
 // Helper function to generate a random MT5 account with format YYMMDD + 3 random digits
@@ -242,6 +244,34 @@ exports.getAccounts = async (req, res) => {
     const accounts = await Account.find({ user: req.user.id }).sort({
       createdAt: -1,
     });
+
+    // Overlay the freshest balance/equity — from the MT5 websocket cache if
+    // it has live data, otherwise from a direct REST poll — instead of only
+    // ever returning whatever the DB last had.
+    const liveAccounts = mt5AccountWebSocketService.getUserAccountsSnapshot(req.user.id);
+    if (liveAccounts) {
+      const liveByMt5Account = new Map(liveAccounts.map((a) => [String(a.mt5Account), a]));
+      for (const account of accounts) {
+        const live = liveByMt5Account.get(String(account.mt5Account));
+        if (live) {
+          account.balance = live.balance;
+          account.equity = live.equity;
+        }
+      }
+    } else if (accounts.length > 0) {
+      try {
+        const restBalances = await fetchLiveBalancesFromRest(accounts);
+        for (const account of accounts) {
+          const live = restBalances.get(Number(account.mt5Account));
+          if (live) {
+            account.balance = live.balance;
+            account.equity = live.equity;
+          }
+        }
+      } catch (err) {
+        console.error("MT5 REST fallback error in getAccounts:", err.message);
+      }
+    }
 
     res.status(200).json({
       success: true,

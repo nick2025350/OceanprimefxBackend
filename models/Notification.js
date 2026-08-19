@@ -26,7 +26,8 @@ const NotificationSchema = new mongoose.Schema({
             'ticket_update',
             'profile_update',
             'new_signup',
-            'password_changed'
+            'password_changed',
+            'system_alert'
         ],
         required: true
     },

@@ -39,6 +39,7 @@
 
 const WebSocket = require("ws");
 const Account = require("../models/client/Account");
+const mt5HealthAlerts = require("./mt5HealthAlerts");
 require("dotenv").config();
 
 const WS_URL = process.env.MT5_WS_URL || "ws://socket.infoapi.biz/ws/mt5";
@@ -224,13 +225,18 @@ class Mt5AccountWebSocketService {
     const existing = this.connections.get(managerIndex);
     const reconnectAttempts = existing?.reconnectAttempts || 0;
 
-    const conn = {
+    const conn = existing || {
       ws: null,
       reconnectAttempts,
       reconnectTimer: null,
       heartbeatTimer: null,
       lastMessageAt: Date.now(),
+      // health-alert bookkeeping — see mt5HealthAlerts.js
+      downSince: null,
+      alerted: false,
+      lastError: null,
     };
+    conn.reconnectAttempts = reconnectAttempts;
     this.connections.set(managerIndex, conn);
 
     let ws;
@@ -249,6 +255,18 @@ class Mt5AccountWebSocketService {
       conn.reconnectAttempts = 0;
       conn.lastMessageAt = Date.now();
       console.log(`✅ MT5 WS connected (manager ${managerIndex})`);
+
+      if (conn.alerted) {
+        const downForMs = conn.downSince ? Date.now() - conn.downSince : 0;
+        mt5HealthAlerts.alertRecovered(this.io, {
+          feedLabel: "account",
+          managerIndex,
+          downForMs,
+        });
+        conn.alerted = false;
+        conn.downSince = null;
+      }
+
       subscribe();
 
       conn.heartbeatTimer = setInterval(() => {
@@ -288,6 +306,7 @@ class Mt5AccountWebSocketService {
 
     ws.on("error", (err) => {
       this.stats.errorCount++;
+      conn.lastError = err.message;
       console.error(`MT5 WS (manager ${managerIndex}) error:`, err.message);
     });
 
@@ -306,6 +325,19 @@ class Mt5AccountWebSocketService {
     if (!conn || !this.isRunning) return;
 
     conn.reconnectAttempts += 1;
+    if (!conn.downSince) conn.downSince = Date.now();
+
+    // Fire once per outage, only after several consecutive failures — skips
+    // alerting on a single benign blip. See mt5HealthAlerts.js.
+    if (conn.reconnectAttempts === mt5HealthAlerts.DOWN_ALERT_THRESHOLD && !conn.alerted) {
+      conn.alerted = true;
+      mt5HealthAlerts.alertDown(this.io, {
+        feedLabel: "account",
+        managerIndex,
+        lastError: conn.lastError,
+      });
+    }
+
     const delay = Math.min(
       RECONNECT_BASE_MS * 2 ** (conn.reconnectAttempts - 1),
       RECONNECT_MAX_MS
@@ -414,13 +446,13 @@ class Mt5AccountWebSocketService {
     }
   }
 
-  // aggregates DB-sourced fields + latest live fields for every account the
-  // user owns, and pushes it over Socket.IO
-  emitUserAccounts(userId) {
-    if (!this.io) return;
-
+  // aggregates DB-sourced metadata + latest live fields for every account
+  // the user owns — pure in-memory, no DB/HTTP round trip. Shared by the
+  // Socket.IO emit below and by getUserAccountsSnapshot() for controllers
+  // that want to read this cache directly instead of hitting the DB.
+  buildUserAccountList(userId) {
     const mt5Accounts = this.accountsByUser.get(userId);
-    if (!mt5Accounts || mt5Accounts.size === 0) return;
+    if (!mt5Accounts || mt5Accounts.size === 0) return [];
 
     const accounts = [];
     for (const managerAccountMap of this.accountsByManager.values()) {
@@ -448,6 +480,16 @@ class Mt5AccountWebSocketService {
         });
       }
     }
+    return accounts;
+  }
+
+  // aggregates DB-sourced fields + latest live fields for every account the
+  // user owns, and pushes it over Socket.IO
+  emitUserAccounts(userId) {
+    if (!this.io) return;
+
+    const accounts = this.buildUserAccountList(userId);
+    if (accounts.length === 0) return;
 
     // Rich aggregate payload for anything that wants the full picture...
     this.io.to(`user_${userId}`).emit("accountsUpdated", {
@@ -460,6 +502,44 @@ class Mt5AccountWebSocketService {
       accounts,
       timestamp: new Date(),
     });
+  }
+
+  // Read API for controllers: this user's accounts straight from the
+  // in-memory maps this service already maintains — zero DB/external-API
+  // round trips, and fresher than the DB (which only catches up to the live
+  // cache on the next FLUSH_MS batch write). Returns null (not []) when the
+  // service hasn't finished building its account map yet — e.g. right after
+  // boot — so callers can tell "not ready" apart from "user has no accounts"
+  // and fall back to a direct DB read in that case.
+  //
+  // The account *map* (accountsByManager/accountsByUser) is built from the
+  // DB in one shot, so mapBuiltAt flips almost instantly on boot — but the
+  // *live* balance/equity numbers only arrive once each manager's WS socket
+  // has received its first "accounts" snapshot, which can lag a few seconds
+  // behind. Without this check, a request that lands in that window got
+  // "live" accounts whose balance/equity were silently defaulted to 0
+  // (buildUserAccountList's `live?.balance ?? 0`) — i.e. the client saw a
+  // wiped-out balance instead of stale-but-correct numbers. So: only trust
+  // the cache once every one of this user's accounts actually has a live
+  // entry; otherwise fall back to the DB like the "not ready" case.
+  getUserAccountsSnapshot(userId) {
+    if (!this.isRunning || this.mapBuiltAt === 0) return null;
+
+    const mt5Accounts = this.accountsByUser.get(userId);
+    if (mt5Accounts && mt5Accounts.size > 0) {
+      const accountIds = [];
+      for (const managerAccountMap of this.accountsByManager.values()) {
+        for (const [mt5Account, entry] of managerAccountMap) {
+          if (entry.userId === userId && mt5Accounts.has(mt5Account)) {
+            accountIds.push(entry.accountId.toString());
+          }
+        }
+      }
+      const hasLiveData = accountIds.some((id) => this.liveCache.has(id));
+      if (!hasLiveData) return null;
+    }
+
+    return this.buildUserAccountList(userId);
   }
 
   // ─── account directory (shared with mt5TradeWebSocketService) ───────────

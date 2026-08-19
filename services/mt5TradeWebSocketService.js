@@ -27,6 +27,7 @@
 
 const WebSocket = require("ws");
 const accountDirectory = require("./mt5AccountWebSocketService");
+const mt5HealthAlerts = require("./mt5HealthAlerts");
 
 const WS_URL = process.env.MT5_WS_URL || "ws://socket.infoapi.biz/ws/mt5";
 
@@ -167,14 +168,19 @@ class Mt5TradeWebSocketService {
     const existing = this.connections.get(managerIndex);
     const reconnectAttempts = existing?.reconnectAttempts || 0;
 
-    const conn = {
+    const conn = existing || {
       ws: null,
       reconnectAttempts,
       reconnectTimer: null,
       heartbeatTimer: null,
       resubscribeTimer: null,
       lastMessageAt: Date.now(),
+      // health-alert bookkeeping — see mt5HealthAlerts.js
+      downSince: null,
+      alerted: false,
+      lastError: null,
     };
+    conn.reconnectAttempts = reconnectAttempts;
     this.connections.set(managerIndex, conn);
 
     let ws;
@@ -193,6 +199,18 @@ class Mt5TradeWebSocketService {
       conn.reconnectAttempts = 0;
       conn.lastMessageAt = Date.now();
       console.log(`✅ MT5 trade WS connected (manager ${managerIndex})`);
+
+      if (conn.alerted) {
+        const downForMs = conn.downSince ? Date.now() - conn.downSince : 0;
+        mt5HealthAlerts.alertRecovered(this.io, {
+          feedLabel: "trade",
+          managerIndex,
+          downForMs,
+        });
+        conn.alerted = false;
+        conn.downSince = null;
+      }
+
       subscribe();
 
       conn.heartbeatTimer = setInterval(() => {
@@ -233,6 +251,7 @@ class Mt5TradeWebSocketService {
 
     ws.on("error", (err) => {
       this.stats.errorCount++;
+      conn.lastError = err.message;
       console.error(`MT5 trade WS (manager ${managerIndex}) error:`, err.message);
     });
 
@@ -251,6 +270,19 @@ class Mt5TradeWebSocketService {
     if (!conn || !this.isRunning) return;
 
     conn.reconnectAttempts += 1;
+    if (!conn.downSince) conn.downSince = Date.now();
+
+    // Fire once per outage, only after several consecutive failures — skips
+    // alerting on a single benign blip. See mt5HealthAlerts.js.
+    if (conn.reconnectAttempts === mt5HealthAlerts.DOWN_ALERT_THRESHOLD && !conn.alerted) {
+      conn.alerted = true;
+      mt5HealthAlerts.alertDown(this.io, {
+        feedLabel: "trade",
+        managerIndex,
+        lastError: conn.lastError,
+      });
+    }
+
     const delay = Math.min(
       RECONNECT_BASE_MS * 2 ** (conn.reconnectAttempts - 1),
       RECONNECT_MAX_MS
